@@ -1,82 +1,113 @@
 @extends('layouts.app')
 
-@section('title', 'Health Announcements | Pusat Kesihatan UiTM')
+@section('title', 'Announcements | Pusat Kesihatan UiTM')
 
 @section('content')
 <section class="page-header-strip">
   <div class="container">
-    <h1 class="h3 fw-bold text-purple mb-1">Student Health Announcements</h1>
-    <p class="text-muted mb-0">Full guides and campus health advisories from Pusat Kesihatan UiTM.</p>
+    <h1 class="h3 fw-bold text-purple mb-1">Health Info &amp; Clinic Memos</h1>
+    <p class="text-muted mb-0">Read health guides, operating hour notices, and campus clinic announcements.</p>
   </div>
 </section>
 
-<section class="py-5">
-  <div class="container">
-    <form method="GET" action="{{ route('announcements.index') }}" id="searchBox" class="clean-sheet py-3 mb-4">
-      <div class="row g-2 align-items-center">
-        <div class="col-md-6">
-          <div class="input-group">
-            <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-muted"></i></span>
-            <input type="text" name="search" class="form-control border-start-0" placeholder="Search vape, diabetes, stress, sleep, haze..." value="{{ $search }}">
-          </div>
-        </div>
-        <div class="col-md-4">
-          <select name="category" class="form-select">
-            <option value="">All Categories</option>
-            @foreach ($categories as $cat)
-              <option value="{{ $cat }}" {{ $category === $cat ? 'selected' : '' }}>{{ $cat }}</option>
-            @endforeach
-          </select>
-        </div>
-        <div class="col-md-2 d-flex gap-2">
-          <button type="submit" class="btn btn-uitm flex-grow-1">Filter</button>
-          @if ($search !== '' || $category !== '')
-            <a href="{{ route('announcements.index') }}" class="btn btn-light" title="Reset"><i class="bi bi-x-lg"></i></a>
-          @endif
-        </div>
-      </div>
-    </form>
+<div class="container py-4">
 
-    @if ($articles->isEmpty())
-      <div class="clean-sheet text-center py-5">
-        <i class="bi bi-journal-x fs-1 text-muted d-block mb-2"></i>
-        <p class="text-muted mb-2">No announcements matched your search.</p>
-        <a href="{{ route('announcements.index') }}" class="btn btn-sm btn-outline-uitm">Show All Announcements</a>
+  <!-- Filter Tabs -->
+  <ul class="nav nav-pills gap-2 mb-3">
+    <li class="nav-item">
+      <a class="nav-link rounded-pill {{ $type === 'all' ? 'active bg-purple' : 'bg-white border text-dark' }}"
+         href="{{ route('announcements.index', ['type' => 'all', 'q' => $search, 'category' => $categoryId]) }}">
+        All
+      </a>
+    </li>
+    <li class="nav-item">
+      <a class="nav-link rounded-pill {{ $type === 'infographic' ? 'active bg-purple' : 'bg-white border text-dark' }}"
+         href="{{ route('announcements.index', ['type' => 'infographic', 'q' => $search, 'category' => $categoryId]) }}">
+        Health Infographics
+      </a>
+    </li>
+    <li class="nav-item">
+      <a class="nav-link rounded-pill {{ $type === 'memo' ? 'active bg-purple' : 'bg-white border text-dark' }}"
+         href="{{ route('announcements.index', ['type' => 'memo', 'q' => $search, 'category' => $categoryId]) }}">
+        Clinic Memos
+      </a>
+    </li>
+  </ul>
+
+  <!-- Search & Category Filter -->
+  <form method="GET" action="{{ route('announcements.index') }}" class="clean-card p-3 mb-4">
+    <input type="hidden" name="type" value="{{ $type }}">
+    <div class="row g-2 align-items-center">
+      <div class="col-md-6">
+        <input type="text" name="q" value="{{ $search }}" class="form-control" placeholder="Search title or keyword...">
       </div>
-    @else
-      <div class="row g-4 reveal">
-        @foreach ($articles as $a)
-          @php $imgPath = \App\Support\PortalHelper::findAssetImage($a->image_key); @endphp
-          <div class="col-md-6 col-lg-4">
-            <article class="news-card">
-              <div class="news-card-img-wrap">
-                @if ($imgPath)
-                  <img src="{{ $imgPath }}" class="news-card-img" alt="{{ $a->title }}">
-                @else
-                  <div class="ratio ratio-16x9 bg-purple-soft d-flex align-items-center justify-content-center text-muted small">
-                    {{ $a->image_key }}.jpg
-                  </div>
+      <div class="col-md-4">
+        <select name="category" class="form-select">
+          <option value="">All Categories</option>
+          @foreach ($categories as $cat)
+            <option value="{{ $cat->id }}" {{ (string) $categoryId === (string) $cat->id ? 'selected' : '' }}>
+              {{ $cat->name }}
+            </option>
+          @endforeach
+        </select>
+      </div>
+      <div class="col-md-2 d-flex gap-2">
+        <button type="submit" class="btn btn-purple w-100">Filter</button>
+      </div>
+    </div>
+  </form>
+
+  <!-- Cards Grid -->
+  @if ($articles->count() === 0)
+    <div class="clean-card p-5 text-center text-muted">
+      <i class="bi bi-journal-x fs-1 mb-2 d-block"></i>
+      No announcements match your search.
+    </div>
+  @else
+    <div class="row g-4">
+      @foreach ($articles as $item)
+        @php $imgUrl = $item->imageUrl(); @endphp
+        <div class="col-md-6 col-lg-4">
+          <div class="clean-card clean-card-hover overflow-hidden h-100 d-flex flex-column">
+            @if ($imgUrl)
+              <img src="{{ $imgUrl }}" alt="{{ $item->title }}" style="height: 190px; width: 100%; object-fit: cover;">
+            @else
+              <div class="article-cover-placeholder {{ $item->content_type === 'memo' ? 'memo-bg' : '' }}">
+                <div class="text-center px-3">
+                  <i class="bi {{ $item->content_type === 'memo' ? 'bi-megaphone' : 'bi-heart-pulse' }} fs-1 d-block mb-1"></i>
+                  <small class="fw-semibold">{{ $item->category->name ?? 'Clinic Info' }}</small>
+                </div>
+              </div>
+            @endif
+
+            <div class="p-4 d-flex flex-column flex-grow-1">
+              <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <span class="badge {{ $item->content_type === 'memo' ? 'bg-primary-subtle text-primary-emphasis' : 'bg-purple-soft text-purple' }}">
+                  {{ $item->typeLabel() }}
+                </span>
+                @if ($item->is_urgent)
+                  <span class="badge bg-danger">Important</span>
                 @endif
               </div>
-              <div class="p-3 p-lg-4 d-flex flex-column flex-grow-1">
-                <div class="d-flex justify-content-between align-items-center mb-2">
-                  <span class="category-label">{{ $a->category }}</span>
-                  <span class="text-muted" style="font-size:0.75rem;">{{ $a->read_time }}</span>
-                </div>
-                <h2 class="h6 fw-bold mb-2 lh-base">{{ $a->title }}</h2>
-                <p class="text-muted small mb-3 flex-grow-1">{{ $a->excerpt }}</p>
-                <div class="d-flex justify-content-between align-items-center">
-                  <span class="text-muted" style="font-size:0.76rem;">{{ $a->published_date->format('d M Y') }}</span>
-                  <a href="{{ route('announcements.show', $a) }}" class="read-more-link small">
-                    Read More <i class="bi bi-arrow-right"></i>
-                  </a>
-                </div>
+
+              <h5 class="h6 fw-bold mb-2">{{ $item->title }}</h5>
+              <p class="text-muted small flex-grow-1">{{ $item->excerpt }}</p>
+
+              <div class="d-flex justify-content-between align-items-center pt-2 border-top mt-2">
+                <small class="text-muted">{{ $item->published_date->format('d M Y') }}</small>
+                <a href="{{ route('announcements.show', $item) }}" class="small fw-semibold text-purple text-decoration-none">
+                  Read More <i class="bi bi-arrow-right"></i>
+                </a>
               </div>
-            </article>
+            </div>
           </div>
-        @endforeach
-      </div>
-    @endif
-  </div>
-</section>
+        </div>
+      @endforeach
+    </div>
+
+    <div class="mt-4 d-flex justify-content-center">
+      {{ $articles->links('pagination::bootstrap-5') }}
+    </div>
+  @endif
+</div>
 @endsection

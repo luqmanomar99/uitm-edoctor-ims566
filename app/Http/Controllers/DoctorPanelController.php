@@ -3,121 +3,197 @@
 namespace App\Http\Controllers;
 
 use App\Models\Consultation;
+use App\Models\ConsultationMessage;
+use App\Models\Medicine;
 use App\Models\Prescription;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Validation\Rule;
-use Illuminate\View\View;
 
-/**
- * Staff-only Consultant Duty Panel, Assessment Form, and Prescription / Action Plan CRUD.
- */
 class DoctorPanelController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request)
     {
-        $myService = Auth::user()->serviceType();
-        $tab = (string) $request->query('tab', $myService);
+        $staff = Auth::user();
+        $serviceType = $staff->serviceTypeForRole();
+        $status = $request->query('status', '');
+        $search = trim((string) $request->query('q', ''));
 
-        if (!in_array($tab, ['doctor', 'stress', 'quit_smoking', 'all'], true)) {
-            $tab = $myService;
+        $baseQuery = Consultation::where('service_type', $serviceType);
+
+        // 4 simple KPI cards
+        $kpi = [
+            'waiting' => (clone $baseQuery)->where('status', 'Waiting')->count(),
+            'in_progress' => (clone $baseQuery)->whereIn('status', ['Accepted', 'In Progress'])->count(),
+            'completed' => (clone $baseQuery)->where('status', 'Completed')->count(),
+            'mc_issued' => (clone $baseQuery)->where('mc_eligible', 'Yes')->count(),
+        ];
+
+        $query = Consultation::with(['student', 'prescriptions'])
+            ->where('service_type', $serviceType);
+
+        if ($status !== '') {
+            $query->where('status', $status);
         }
 
-        $query = Consultation::with('student');
-
-        if ($tab !== 'all') {
-            $query->where('service_type', $tab);
+        if ($search !== '') {
+            $query->where(function ($sub) use ($search) {
+                $sub->where('reference_no', 'like', '%' . $search . '%')
+                    ->orWhere('concern_label', 'like', '%' . $search . '%')
+                    ->orWhereHas('student', function ($s) use ($search) {
+                        $s->where('full_name', 'like', '%' . $search . '%')
+                          ->orWhere('uitm_id', 'like', '%' . $search . '%');
+                    });
+            });
         }
 
-        // Standard SQL CASE ordering (works identically on MySQL & SQLite)
-        $queue = $query
-            ->orderByRaw("CASE status WHEN 'Waiting' THEN 1 WHEN 'Accepted' THEN 2 WHEN 'In Progress' THEN 3 WHEN 'Completed' THEN 4 WHEN 'Cancelled' THEN 5 ELSE 6 END")
+        $cases = $query->orderByRaw("FIELD(status, 'Waiting', 'Accepted', 'In Progress', 'Completed', 'Cancelled')")
             ->orderByDesc('created_at')
+            ->paginate(10)
+            ->withQueryString();
+
+        $lowStockCount = Medicine::where('is_active', true)->where('stock_qty', '<=', 10)->count();
+
+        return view('doctor.panel', compact('cases', 'kpi', 'status', 'search', 'lowStockCount'));
+    }
+
+    public function assess(Consultation $consultation)
+    {
+        $staff = Auth::user();
+        if ($consultation->service_type !== $staff->serviceTypeForRole()) {
+            abort(403, 'This consultation belongs to another clinic unit.');
+        }
+
+        $consultation->load(['student', 'prescriptions.medicine']);
+        $medicines = Medicine::where('is_active', true)
+            ->orderBy('category')
+            ->orderBy('medicine_name')
             ->get();
 
-        $waitingDoctor = Consultation::where('service_type', 'doctor')->where('status', 'Waiting')->count();
-        $waitingStress = Consultation::where('service_type', 'stress')->where('status', 'Waiting')->count();
-        $waitingQuit = Consultation::where('service_type', 'quit_smoking')->where('status', 'Waiting')->count();
-
-        return view('doctor.panel', compact(
-            'myService',
-            'tab',
-            'queue',
-            'waitingDoctor',
-            'waitingStress',
-            'waitingQuit'
-        ));
+        return view('doctor.assess', compact('consultation', 'medicines'));
     }
 
-    public function assess(Consultation $consultation): View
+    public function saveAssessment(Request $request, Consultation $consultation)
     {
-        $consultation->load(['student', 'doctor', 'prescriptions']);
+        $staff = Auth::user();
+        if ($consultation->service_type !== $staff->serviceTypeForRole()) {
+            abort(403);
+        }
 
-        return view('doctor.assess', compact('consultation'));
+        $data = $request->validate([
+            'status' => 'required|in:Waiting,Accepted,In Progress,Completed,Cancelled',
+            'doctor_notes' => 'nullable|string',
+            'mc_eligible' => 'required|in:Pending,Yes,No',
+            'mc_days' => 'required|integer|min:0|max:14',
+            'pickup_status' => 'required|in:Not Applicable,Ready for Pickup,Picked Up',
+            'meeting_link' => 'nullable|string|max:255',
+        ]);
+
+        $consultation->doctor_id = $staff->id;
+        $consultation->status = $data['status'];
+        $consultation->doctor_notes = $data['doctor_notes'];
+        $consultation->mc_eligible = $data['mc_eligible'];
+        $consultation->mc_days = $data['mc_eligible'] === 'Yes' ? $data['mc_days'] : 0;
+        $consultation->pickup_status = $data['pickup_status'];
+        if (!empty($data['meeting_link'])) {
+            $consultation->meeting_link = trim($data['meeting_link']);
+        }
+        $consultation->save();
+
+        ConsultationMessage::create([
+            'consultation_id' => $consultation->id,
+            'sender_id' => null,
+            'sender_role' => 'system',
+            'message' => 'Assessment updated by ' . $staff->full_name . '. Status: ' . $consultation->status . '.',
+        ]);
+
+        return back()->with('success', 'Clinical assessment saved.');
     }
 
-    public function saveAssessment(Request $request, Consultation $consultation): RedirectResponse
+    public function addPrescription(Request $request, Consultation $consultation)
     {
-        $validated = $request->validate([
-            'status' => ['required', Rule::in(['Waiting', 'Accepted', 'In Progress', 'Completed', 'Cancelled'])],
-            'meeting_link' => ['nullable', 'url', 'max:255'],
-            'doctor_notes' => ['nullable', 'string'],
-            'mc_eligible' => ['nullable', Rule::in(['Pending', 'Yes', 'No'])],
-            'mc_days' => ['nullable', 'integer', 'min:0', 'max:14'],
-            'pickup_status' => ['nullable', Rule::in(['Not Applicable', 'Ready for Pickup', 'Picked Up'])],
+        $staff = Auth::user();
+        if ($consultation->service_type !== $staff->serviceTypeForRole()) {
+            abort(403);
+        }
+
+        $data = $request->validate([
+            'medicine_id' => 'required|exists:medicines,id',
+            'dosage' => 'required|string|max:100',
+            'frequency' => 'required|string|max:100',
+            'duration' => 'required|string|max:60',
+            'quantity' => 'required|integer|min:1|max:20',
+            'notes' => 'nullable|string|max:255',
         ]);
 
-        $isDoctor = $consultation->service_type === 'doctor';
-        $mcEligible = $isDoctor ? ($validated['mc_eligible'] ?? 'No') : 'No';
-        $mcDays = ($isDoctor && $mcEligible === 'Yes') ? (int) ($validated['mc_days'] ?? 1) : 0;
-        $pickupStatus = $validated['pickup_status']
-            ?? ($isDoctor && $validated['status'] === 'Completed' ? 'Ready for Pickup' : 'Not Applicable');
+        $medicine = Medicine::findOrFail($data['medicine_id']);
 
-        $consultation->update([
-            'doctor_id' => Auth::id(),
-            'status' => $validated['status'],
-            'doctor_notes' => trim((string) ($validated['doctor_notes'] ?? '')) ?: null,
-            'meeting_link' => trim((string) ($validated['meeting_link'] ?? '')) ?: null,
-            'mc_eligible' => $mcEligible,
-            'mc_days' => $mcDays,
-            'pickup_status' => $pickupStatus,
-        ]);
-
-        return redirect()->route('doctor.assess', $consultation)
-            ->with('success', 'Assessment saved successfully.');
-    }
-
-    public function addPrescription(Request $request, Consultation $consultation): RedirectResponse
-    {
-        $validated = $request->validate([
-            'medicine_name' => ['required', 'string', 'max:160'],
-            'dosage' => ['required', 'string', 'max:100'],
-            'frequency' => ['nullable', 'string', 'max:100'],
-            'duration' => ['nullable', 'string', 'max:60'],
-        ]);
+        if ($medicine->stock_qty < $data['quantity']) {
+            return back()->withErrors([
+                'medicine_id' => 'Not enough stock for ' . $medicine->medicine_name . ' (Available: ' . $medicine->stock_qty . ').',
+            ]);
+        }
 
         Prescription::create([
             'consultation_id' => $consultation->id,
-            'medicine_name' => trim($validated['medicine_name']),
-            'dosage' => trim($validated['dosage']),
-            'frequency' => trim((string) ($validated['frequency'] ?? '')) ?: '-',
-            'duration' => trim((string) ($validated['duration'] ?? '')) ?: '-',
+            'medicine_id' => $medicine->id,
+            'medicine_name' => $medicine->medicine_name,
+            'dosage' => trim($data['dosage']),
+            'frequency' => trim($data['frequency']),
+            'duration' => trim($data['duration']),
+            'quantity' => $data['quantity'],
+            'notes' => trim((string) ($data['notes'] ?? '')),
         ]);
 
-        return redirect()->route('doctor.assess', $consultation)
-            ->with('success', 'Item added to slip.');
+        // Reduce medicine stock after prescribing
+        $medicine->stock_qty = $medicine->stock_qty - $data['quantity'];
+        $medicine->save();
+
+        if ($consultation->pickup_status === 'Not Applicable') {
+            $consultation->pickup_status = 'Ready for Pickup';
+            $consultation->save();
+        }
+
+        return back()->with('success', $medicine->medicine_name . ' added to prescription.');
     }
 
-    public function removePrescription(Consultation $consultation, Prescription $prescription): RedirectResponse
+    public function removePrescription(Consultation $consultation, Prescription $prescription)
     {
-        if ((int) $prescription->consultation_id !== (int) $consultation->id) {
-            abort(404);
+        $staff = Auth::user();
+        if ($consultation->service_type !== $staff->serviceTypeForRole() || $prescription->consultation_id !== $consultation->id) {
+            abort(403);
+        }
+
+        // Put stock back if medicine record still exists
+        if ($prescription->medicine_id) {
+            $medicine = Medicine::find($prescription->medicine_id);
+            if ($medicine) {
+                $medicine->stock_qty = $medicine->stock_qty + $prescription->quantity;
+                $medicine->save();
+            }
         }
 
         $prescription->delete();
 
-        return redirect()->route('doctor.assess', $consultation)
-            ->with('info', 'Item removed from slip.');
+        return back()->with('success', 'Medicine removed from prescription and stock restored.');
+    }
+
+    public function exportReportPdf()
+    {
+        $staff = Auth::user();
+        $serviceType = $staff->serviceTypeForRole();
+        $cases = Consultation::with(['student', 'doctor', 'prescriptions'])
+            ->where('service_type', $serviceType)
+            ->orderByDesc('created_at')
+            ->get();
+
+        $title = $staff->roleLabel() . ' Case Summary Report';
+        $generatedBy = $staff->full_name;
+
+        if (class_exists(\Barryvdh\DomPDF\Facade\Pdf::class)) {
+            $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('doctor.report-pdf', compact('cases', 'title', 'generatedBy'));
+            return $pdf->download('UiTM-Case-Report-' . date('Ymd') . '.pdf');
+        }
+
+        return view('doctor.report-pdf', compact('cases', 'title', 'generatedBy'));
     }
 }

@@ -3,82 +3,55 @@
 namespace App\Http\Controllers;
 
 use App\Models\Announcement;
+use App\Models\ContentCategory;
 use Illuminate\Http\Request;
-use Illuminate\View\View;
 
-/**
- * Displays searchable/filterable health announcements and full article detail pages.
- */
 class AnnouncementController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request)
     {
-        $search = trim((string) $request->query('search', ''));
-        $category = trim((string) $request->query('category', ''));
+        $type = $request->query('type', 'all');
+        $search = trim((string) $request->query('q', ''));
+        $categoryId = $request->query('category', '');
 
-        $query = Announcement::query();
+        $query = Announcement::with(['category', 'author']);
+
+        if ($type === 'infographic' || $type === 'memo') {
+            $query->where('content_type', $type);
+        }
+
+        if ($categoryId !== '') {
+            $query->where('category_id', $categoryId);
+        }
 
         if ($search !== '') {
-            $query->where(function ($q) use ($search) {
-                $like = "%{$search}%";
-                $q->where('title', 'like', $like)
-                    ->orWhere('excerpt', 'like', $like)
-                    ->orWhere('content', 'like', $like);
+            $query->where(function ($sub) use ($search) {
+                $sub->where('title', 'like', '%' . $search . '%')
+                    ->orWhere('excerpt', 'like', '%' . $search . '%')
+                    ->orWhere('content', 'like', '%' . $search . '%');
             });
         }
 
-        if ($category !== '') {
-            $query->where('category', $category);
-        }
+        $articles = $query->orderByDesc('is_urgent')
+            ->orderByDesc('published_date')
+            ->orderByDesc('id')
+            ->paginate(6)
+            ->withQueryString();
 
-        $articles = $query->orderByDesc('published_date')->orderBy('id')->get();
-        $categories = Announcement::query()
-            ->select('category')
-            ->distinct()
-            ->orderBy('category')
-            ->pluck('category');
+        $categories = ContentCategory::orderBy('name')->get();
 
-        return view('announcements.index', compact('articles', 'categories', 'search', 'category'));
+        return view('announcements.index', compact('articles', 'categories', 'type', 'search', 'categoryId'));
     }
 
-    public function show(Announcement $announcement): View
+    public function show(Announcement $announcement)
     {
-        $announcement->load('author');
-
-        $paragraphs = array_filter(
-            array_map('trim', preg_split('/\R{2,}/', $announcement->content) ?: [])
-        );
-        $tips = array_filter(
-            array_map('trim', explode('|', $announcement->tips ?? ''))
-        );
-
-        $related = Announcement::where('id', '!=', $announcement->id)
+        $announcement->load(['category', 'author']);
+        $related = Announcement::with('category')
+            ->where('id', '!=', $announcement->id)
             ->orderByDesc('published_date')
-            ->limit(3)
+            ->take(3)
             ->get();
 
-        $ctaMap = [
-            'doctor' => [
-                'route' => 'consult.doctor',
-                'label' => 'Book Doctor Consultation',
-                'btn' => 'btn-uitm',
-                'desc' => 'Experiencing mild physical symptoms related to this topic?',
-            ],
-            'stress' => [
-                'route' => 'consult.stress',
-                'label' => 'Talk to Stress Consultant',
-                'btn' => 'btn-teal',
-                'desc' => 'Need someone confidential to talk through study or sleep stress?',
-            ],
-            'quit_smoking' => [
-                'route' => 'consult.quit',
-                'label' => 'Start Quit Smoking & Vape Plan',
-                'btn' => 'btn-quit',
-                'desc' => 'Ready to cut down on vape pods or cigarettes at your own pace?',
-            ],
-        ];
-        $cta = $ctaMap[$announcement->related_service] ?? null;
-
-        return view('announcements.show', compact('announcement', 'paragraphs', 'tips', 'related', 'cta'));
+        return view('announcements.show', compact('announcement', 'related'));
     }
 }

@@ -4,13 +4,11 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
-/**
- * Unified Consultations table for Doctor, Stress Consultant, and Quit Smoking & Vape services.
- */
 return new class extends Migration
 {
     public function up(): void
     {
+        // Stores all consultation requests for Doctor, Stress, and Quit Smoking & Vape
         Schema::create('consultations', function (Blueprint $table) {
             $table->id();
             $table->string('reference_no', 25)->unique();
@@ -20,8 +18,8 @@ return new class extends Migration
             $table->string('concern_code', 30);
             $table->string('concern_label', 140);
             $table->unsignedInteger('duration_days')->default(1);
-            $table->unsignedTinyInteger('severity_level')->nullable()->comment('1-10 Stress level or Quit Readiness');
-            $table->string('habit_details', 180)->nullable()->comment('For quit_smoking: product & daily use');
+            $table->unsignedTinyInteger('severity_level')->nullable();
+            $table->string('habit_details', 180)->nullable();
             $table->date('target_quit_date')->nullable();
             $table->string('prior_medication', 255)->default('None');
             $table->text('symptoms_detail');

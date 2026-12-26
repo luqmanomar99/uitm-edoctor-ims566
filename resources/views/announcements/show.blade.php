@@ -4,96 +4,90 @@
 
 @section('content')
 @php
-    $imgPath = \App\Support\PortalHelper::findAssetImage($announcement->image_key);
+  $imgUrl = $announcement->imageUrl();
+  $tipsList = array_filter(array_map('trim', explode("\n", (string) $announcement->tips)));
 @endphp
 
-<section class="py-5">
-  <div class="container" style="max-width:860px;">
-    <a href="{{ route('announcements.index') }}" class="text-decoration-none text-muted small d-inline-flex align-items-center gap-1 mb-3">
-      <i class="bi bi-arrow-left"></i> Back to Announcements
-    </a>
+<div class="container py-4">
+  <a href="{{ route('announcements.index') }}" class="btn btn-outline-purple btn-sm mb-3 no-print">
+    <i class="bi bi-arrow-left me-1"></i>Back to Announcements
+  </a>
 
-    <div class="mb-3 d-flex flex-wrap align-items-center gap-2">
-      <span class="category-label">{{ $announcement->category }}</span>
-      <span class="text-muted small">· {{ $announcement->published_date->format('d F Y') }}</span>
-      <span class="text-muted small">· {{ $announcement->read_time }}</span>
-    </div>
-
-    <h1 class="fw-bold mb-2" style="line-height:1.25;">{{ $announcement->title }}</h1>
-    @if ($announcement->author)
-      <p class="text-muted small mb-4">
-        Reviewed by <strong>{{ $announcement->author->full_name }}</strong>
-        @if (!empty($announcement->author->specialty_title))
-          — {{ $announcement->author->specialty_title }}
+  <div class="row g-4">
+    <div class="col-lg-8">
+      <div class="clean-card overflow-hidden">
+        @if ($imgUrl)
+          <img src="{{ $imgUrl }}" alt="{{ $announcement->title }}" style="width: 100%; max-height: 360px; object-fit: cover;">
         @endif
-      </p>
-    @endif
+        <div class="p-4 p-md-5">
+          <div class="d-flex flex-wrap gap-2 mb-3">
+            <span class="badge {{ $announcement->content_type === 'memo' ? 'bg-primary-subtle text-primary-emphasis' : 'bg-purple-soft text-purple' }}">
+              {{ $announcement->typeLabel() }}
+            </span>
+            <span class="badge bg-light text-dark border">{{ $announcement->category->name ?? 'General' }}</span>
+            @if ($announcement->is_urgent)
+              <span class="badge bg-danger">Important Notice</span>
+            @endif
+          </div>
 
-    @if ($imgPath)
-      <img src="{{ $imgPath }}" class="article-hero-img mb-4 shadow-sm" alt="{{ $announcement->title }}">
-    @endif
+          <h1 class="h3 fw-bold text-purple mb-2">{{ $announcement->title }}</h1>
 
-    @if (!empty($announcement->infographic_stat))
-      <div class="mb-4">
-        <span class="article-key-stat">
-          <i class="bi bi-lightbulb-fill text-warning"></i>
-          Quick Takeaway: {{ $announcement->infographic_stat }}
-        </span>
+          <div class="text-muted small mb-4 pb-3 border-bottom">
+            <i class="bi bi-calendar3 me-1"></i>{{ $announcement->published_date->format('d F Y') }}
+            &middot; {{ $announcement->read_time }}
+            @if ($announcement->author)
+              &middot; Posted by <strong>{{ $announcement->author->full_name }}</strong>
+            @endif
+          </div>
+
+          @if ($announcement->infographic_stat)
+            <div class="alert bg-purple-soft border-0 text-purple fw-semibold mb-4">
+              <i class="bi bi-lightbulb me-2"></i>{{ $announcement->infographic_stat }}
+            </div>
+          @endif
+
+          <div class="mb-4" style="line-height: 1.8; white-space: pre-line;">{{ $announcement->content }}</div>
+
+          @if (count($tipsList) > 0)
+            <div class="p-4 rounded-3" style="background: #F8F6FC; border: 1px solid #E5DDF1;">
+              <h6 class="fw-bold text-purple mb-2"><i class="bi bi-check2-circle me-1"></i>Quick Tips</h6>
+              <ul class="mb-0 ps-3 small" style="line-height: 1.75;">
+                @foreach ($tipsList as $tip)
+                  <li>{{ $tip }}</li>
+                @endforeach
+              </ul>
+            </div>
+          @endif
+
+          <div class="d-flex flex-wrap gap-2 mt-4 no-print">
+            <button type="button" onclick="window.print()" class="btn btn-outline-purple btn-sm">
+              <i class="bi bi-printer me-1"></i>Print Notice
+            </button>
+            @if ($announcement->related_service !== 'none')
+              <a href="{{ route('services') }}" class="btn btn-purple btn-sm">
+                Book Related Consultation
+              </a>
+            @endif
+          </div>
+        </div>
       </div>
-    @endif
-
-    <div class="article-body">
-      @foreach ($paragraphs as $p)
-        <p>{!! nl2br(e($p)) !!}</p>
-      @endforeach
     </div>
 
-    @if (!empty($tips))
-      <div class="bg-purple-soft rounded-4 p-4 my-4">
-        <h5 class="fw-bold text-purple mb-3"><i class="bi bi-check2-circle me-2"></i>Key Practical Reminders</h5>
-        <ul class="list-unstyled mb-0 row g-2">
-          @foreach ($tips as $tip)
-            <li class="col-md-6 d-flex align-items-start gap-2 small">
-              <i class="bi bi-check-circle-fill text-purple mt-1 flex-shrink-0"></i>
-              <span>{{ $tip }}</span>
-            </li>
+    <div class="col-lg-4">
+      <div class="clean-card p-4">
+        <h6 class="fw-bold text-purple mb-3">More Updates</h6>
+        <div class="d-flex flex-column gap-3">
+          @foreach ($related as $item)
+            <div class="pb-3 border-bottom">
+              <small class="text-muted d-block">{{ $item->published_date->format('d M Y') }}</small>
+              <a href="{{ route('announcements.show', $item) }}" class="fw-semibold text-dark text-decoration-none small">
+                {{ $item->title }}
+              </a>
+            </div>
           @endforeach
-        </ul>
-      </div>
-    @endif
-
-    @if ($cta)
-      <div class="clean-sheet my-4 d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
-        <div>
-          <h6 class="fw-bold mb-1">Pusat Kesihatan UiTM Support</h6>
-          <p class="text-muted small mb-0">{{ $cta['desc'] }}</p>
         </div>
-        <a href="{{ route($cta['route']) }}" class="btn {{ $cta['btn'] }} text-nowrap">
-          {{ $cta['label'] }} <i class="bi bi-arrow-right ms-1"></i>
-        </a>
       </div>
-    @endif
-
-    @if ($related->isNotEmpty())
-      <hr class="my-5 opacity-25">
-      <h5 class="fw-bold mb-3">More Student Health Guides</h5>
-      <div class="row g-3">
-        @foreach ($related as $r)
-          @php $rImg = \App\Support\PortalHelper::findAssetImage($r->image_key); @endphp
-          <div class="col-md-4">
-            <a href="{{ route('announcements.show', $r) }}" class="news-card text-decoration-none text-dark">
-              @if ($rImg)
-                <img src="{{ $rImg }}" class="news-card-img" alt="{{ $r->title }}">
-              @endif
-              <div class="p-3">
-                <span class="category-label mb-1">{{ $r->category }}</span>
-                <div class="small fw-semibold lh-sm mt-1">{{ $r->title }}</div>
-              </div>
-            </a>
-          </div>
-        @endforeach
-      </div>
-    @endif
+    </div>
   </div>
-</section>
+</div>
 @endsection

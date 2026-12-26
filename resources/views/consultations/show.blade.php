@@ -1,134 +1,111 @@
 @extends('layouts.app')
 
-@section('title', $consultation->reference_no . ' | Pusat Kesihatan UiTM')
+@section('title', 'Consultation ' . $consultation->reference_no . ' | Pusat Kesihatan UiTM')
 
 @section('content')
-<section class="py-5">
-  <div class="container" style="max-width:860px;">
-    <a href="{{ route('records.index') }}" class="text-decoration-none text-muted small d-inline-flex align-items-center gap-1 mb-3">
-      <i class="bi bi-arrow-left"></i> Back to Records
+<div class="container py-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <a href="{{ auth()->user()->isStaff() ? route('doctor.panel') : route('records.index') }}" class="btn btn-outline-purple btn-sm">
+      <i class="bi bi-arrow-left me-1"></i>Back
     </a>
+    <div class="d-flex flex-wrap gap-2">
+      <a href="{{ route('records.waiting-room', $consultation) }}" class="btn btn-purple btn-sm">
+        <i class="bi bi-chat-dots me-1"></i>Waiting Room
+      </a>
+      <a href="{{ route('records.slip', $consultation) }}" class="btn btn-gold btn-sm">
+        <i class="bi bi-file-earmark-medical me-1"></i>View Official Slip
+      </a>
+      @if (auth()->user()->isStudent() && $consultation->status === 'Waiting')
+        <a href="{{ route('records.edit', $consultation) }}" class="btn btn-light border btn-sm">Edit</a>
+      @endif
+    </div>
+  </div>
 
-    <div class="clean-sheet">
-      <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-4 pb-3 border-bottom">
-        <div>
-          <span class="badge {{ \App\Support\PortalHelper::getServiceBadgeClass($consultation->service_type) }} rounded-pill mb-2">
-            {{ \App\Support\PortalHelper::getServiceLabel($consultation->service_type) }}
-          </span>
-          <h1 class="h4 fw-bold text-purple mb-0">{{ $consultation->reference_no }}</h1>
-          <div class="text-muted small">Submitted on {{ $consultation->created_at->format('d M Y, h:i A') }}</div>
+  <div class="row g-4">
+    <div class="col-lg-7">
+      <div class="clean-card p-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pb-3 mb-3 border-bottom">
+          <div>
+            <h1 class="h5 fw-bold text-purple mb-1">{{ $consultation->reference_no }}</h1>
+            <span class="badge {{ $consultation->serviceBadgeClass() }}">{{ $consultation->serviceLabel() }}</span>
+          </div>
+          <span class="badge {{ $consultation->statusBadgeClass() }} px-3 py-2">{{ $consultation->status }}</span>
         </div>
-        <span class="badge rounded-pill {{ \App\Support\PortalHelper::getStatusBadgeClass($consultation->status) }} px-3 py-2">
-          {{ $consultation->status }}
-        </span>
+
+        <dl class="row small mb-0">
+          <dt class="col-sm-4 text-muted">Student Name</dt>
+          <dd class="col-sm-8 fw-semibold">{{ $consultation->student->full_name }} ({{ $consultation->student->uitm_id }})</dd>
+
+          <dt class="col-sm-4 text-muted">Concern</dt>
+          <dd class="col-sm-8">{{ $consultation->concern_label }}</dd>
+
+          <dt class="col-sm-4 text-muted">Duration</dt>
+          <dd class="col-sm-8">{{ $consultation->duration_days }} day(s)</dd>
+
+          @if ($consultation->severity_level)
+            <dt class="col-sm-4 text-muted">Level</dt>
+            <dd class="col-sm-8">{{ $consultation->severity_level }} / 10</dd>
+          @endif
+
+          @if ($consultation->habit_details)
+            <dt class="col-sm-4 text-muted">Habit Details</dt>
+            <dd class="col-sm-8">{{ $consultation->habit_details }}</dd>
+          @endif
+
+          @if ($consultation->target_quit_date)
+            <dt class="col-sm-4 text-muted">Target Quit Date</dt>
+            <dd class="col-sm-8">{{ $consultation->target_quit_date->format('d M Y') }}</dd>
+          @endif
+
+          <dt class="col-sm-4 text-muted">Prior Medicine</dt>
+          <dd class="col-sm-8">{{ $consultation->prior_medication }}</dd>
+
+          <dt class="col-sm-4 text-muted">Symptoms / Details</dt>
+          <dd class="col-sm-8">{{ $consultation->symptoms_detail }}</dd>
+
+          <dt class="col-sm-4 text-muted">Officer in Charge</dt>
+          <dd class="col-sm-8">{{ $consultation->doctor->full_name ?? 'To be assigned' }}</dd>
+        </dl>
+      </div>
+    </div>
+
+    <div class="col-lg-5">
+      <div class="clean-card p-4 mb-4">
+        <h6 class="fw-bold text-purple mb-3">Clinical Assessment &amp; MC</h6>
+        <div class="small mb-2">
+          <span class="text-muted">Doctor Notes:</span>
+          <p class="mt-1 mb-0">{{ $consultation->doctor_notes ?: 'No notes yet.' }}</p>
+        </div>
+        <hr>
+        <div class="d-flex justify-content-between small mb-2">
+          <span class="text-muted">MC Eligibility</span>
+          <strong>{{ $consultation->mc_eligible }} {{ $consultation->mc_eligible === 'Yes' ? '(' . $consultation->mc_days . ' day)' : '' }}</strong>
+        </div>
+        <div class="d-flex justify-content-between small">
+          <span class="text-muted">Medicine Pickup</span>
+          <strong>{{ $consultation->pickup_status }}</strong>
+        </div>
       </div>
 
-      <div class="row g-3 small mb-4">
-        <div class="col-md-6">
-          <div class="text-muted">Student</div>
-          <div class="fw-semibold">{{ $consultation->student->full_name }} ({{ $consultation->student->uitm_id }})</div>
-        </div>
-        <div class="col-md-6">
-          <div class="text-muted">Assigned Consultant</div>
-          <div class="fw-semibold">{{ $consultation->doctor?->full_name ?? 'Not yet assigned' }}</div>
-        </div>
-        <div class="col-md-6">
-          <div class="text-muted">Health Concern / Topic</div>
-          <div class="fw-semibold">{{ $consultation->concern_label }}</div>
-        </div>
-        <div class="col-md-3">
-          <div class="text-muted">Duration</div>
-          <div class="fw-semibold">{{ $consultation->duration_days }} day(s)</div>
-        </div>
-        <div class="col-md-3">
-          <div class="text-muted">Mode</div>
-          <div class="fw-semibold text-uppercase">{{ $consultation->consult_mode }}</div>
-        </div>
-
-        @if ($consultation->severity_level !== null)
-          <div class="col-md-6">
-            <div class="text-muted">{{ $consultation->service_type === 'stress' ? 'Stress Level' : 'Readiness to Quit' }}</div>
-            <div class="fw-semibold">{{ $consultation->severity_level }} / 10</div>
-          </div>
-        @endif
-
-        @if (!empty($consultation->habit_details))
-          <div class="col-md-6">
-            <div class="text-muted">Product &amp; Usage</div>
-            <div class="fw-semibold">{{ $consultation->habit_details }}</div>
-          </div>
-        @endif
-
-        @if ($consultation->target_quit_date)
-          <div class="col-md-6">
-            <div class="text-muted">Target Quit Date</div>
-            <div class="fw-semibold">{{ $consultation->target_quit_date->format('d M Y') }}</div>
-          </div>
-        @endif
-
-        <div class="col-12">
-          <div class="text-muted">Details Shared</div>
-          <p class="mb-0 mt-1">{!! nl2br(e($consultation->symptoms_detail)) !!}</p>
-        </div>
-
-        @if ($consultation->service_type === 'doctor')
-          <div class="col-md-6">
-            <div class="text-muted">Prior Medication</div>
-            <div>{{ $consultation->prior_medication }}</div>
-          </div>
-          <div class="col-md-6">
-            <div class="text-muted">MC Eligibility</div>
-            <div>{{ $consultation->mc_eligible }}{{ $consultation->mc_days > 0 ? ' (' . $consultation->mc_days . ' day(s))' : '' }}</div>
-          </div>
-        @endif
-      </div>
-
-      @if (!empty($consultation->doctor_notes))
-        <div class="bg-purple-soft rounded-3 p-3 mb-4">
-          <div class="fw-bold text-purple small mb-1">Consultant Assessment Notes</div>
-          <p class="small mb-0">{!! nl2br(e($consultation->doctor_notes)) !!}</p>
-        </div>
-      @endif
-
-      @if ($consultation->prescriptions->isNotEmpty())
-        <h6 class="fw-bold mb-2">{{ $consultation->service_type === 'doctor' ? 'Prescribed Medication' : 'Action Plan Items' }}</h6>
-        <div class="table-responsive mb-4">
-          <table class="table table-sm small mb-0">
-            <thead class="table-light">
-              <tr><th>Item</th><th>Dosage / Step</th><th>Frequency</th><th>Duration</th></tr>
-            </thead>
-            <tbody>
-              @foreach ($consultation->prescriptions as $item)
-                <tr>
-                  <td class="fw-semibold">{{ $item->medicine_name }}</td>
-                  <td>{{ $item->dosage }}</td>
-                  <td>{{ $item->frequency }}</td>
-                  <td>{{ $item->duration }}</td>
-                </tr>
-              @endforeach
-            </tbody>
-          </table>
-        </div>
-      @endif
-
-      <div class="d-flex flex-wrap gap-2 justify-content-end pt-3 border-top">
-        <a href="{{ route('records.waiting-room', $consultation) }}" class="btn btn-outline-uitm">Open Waiting Room</a>
-        @if (!auth()->user()->isStaff() && $consultation->status === 'Waiting')
-          <a href="{{ route('records.edit', $consultation) }}" class="btn btn-light">Edit Request</a>
-          <form method="POST" action="{{ route('records.destroy', $consultation) }}" onsubmit="return confirm('Cancel this consultation request?');">
-            @csrf
-            @method('DELETE')
-            <button type="submit" class="btn btn-outline-danger">Cancel</button>
-          </form>
-        @endif
-        @if (auth()->user()->isStaff())
-          <a href="{{ route('doctor.assess', $consultation) }}" class="btn btn-uitm">Assess / Update</a>
-        @endif
-        @if ($consultation->status === 'Completed')
-          <a href="{{ route('records.slip', $consultation) }}" class="btn btn-success"><i class="bi bi-file-earmark-pdf me-1"></i>Official Slip (PDF)</a>
+      <div class="clean-card p-4">
+        <h6 class="fw-bold text-purple mb-3">Prescribed Medicines</h6>
+        @if ($consultation->prescriptions->count() === 0)
+          <p class="small text-muted mb-0">No medicines prescribed.</p>
+        @else
+          <ul class="list-group list-group-flush small">
+            @foreach ($consultation->prescriptions as $rx)
+              <li class="list-group-item px-0">
+                <div class="fw-bold">{{ $rx->medicine_name }} <span class="badge bg-light text-dark border ms-1">Qty: {{ $rx->quantity }}</span></div>
+                <div class="text-muted">{{ $rx->dosage }} &middot; {{ $rx->frequency }} &middot; {{ $rx->duration }}</div>
+                @if ($rx->notes)
+                  <div class="text-muted fst-italic">{{ $rx->notes }}</div>
+                @endif
+              </li>
+            @endforeach
+          </ul>
         @endif
       </div>
     </div>
   </div>
-</section>
+</div>
 @endsection
